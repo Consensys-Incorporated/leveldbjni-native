@@ -1,2 +1,3 @@
+*                   @Consensys-Incorporated/protocols-teku
 
-.github/workflows/  @consensys/protocol-centaur @consensys/protocol-galileo
+.github/workflows/  @Consensys-Incorporated/protocols-teku @Consensys-Incorporated/protocols-dso

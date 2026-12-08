@@ -1,0 +1,152 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Xmx2048m -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.workers.max=2
+
+jobs:
+  linux-build:
+    runs-on: ubuntu-latest
+    # Build on focal so the libraries link against an old glibc and load on older distros
+    container: eclipse-temurin:17.0.15_6-jdk-focal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # 7.0.1
+
+      - name: Build Linux x86 Library
+        run: ./build-linux-x86.sh
+
+      - name: Build Linux aarch64 Library
+        run: ./build-linux-aarch64.sh
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # 7.0.1
+        with:
+          name: linux-native
+          path: build/artifacts/
+
+  mac-os-build:
+    runs-on: macos-latest
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # 7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95  #5.6.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Install build tools
+        run: brew install autoconf automake libtool cmake
+
+      # The runner is arm64, so the x86 library is cross-compiled
+      - name: Build Mac x86 Library
+        run: ./build-osx-x86.sh
+
+      - name: Build Mac aarch64 Library
+        run: ./build-osx-aarch64.sh
+
+      - name: Check Library Works
+        run: ./assemble.sh
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # 7.0.1
+        with:
+          name: macos-native
+          path: build/artifacts/
+
+  assemble:
+    runs-on: ubuntu-latest
+    needs: [linux-build, mac-os-build]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # 7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95  #5.6.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Download native libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  #8.0.1
+        with:
+          pattern: '*-native'
+          path: build/artifacts/
+          merge-multiple: true
+
+      - name: Build Jar and Test
+        run: ./assemble.sh
+
+      - name: Check Jar
+        run: ./gradlew checkJarContents
+
+      - name: Store Jar
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # 7.0.1
+        with:
+          name: jar
+          path: build/libs/
+
+  publish:
+    runs-on: ubuntu-latest
+    environment: publish
+    needs: assemble
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # 7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95  #5.6.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Download native libraries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  #8.0.1
+        with:
+          pattern: '*-native'
+          path: build/artifacts/
+          merge-multiple: true
+
+      - name: Stage artifacts
+        run: |
+          mkdir -p src/main/resources/META-INF/native
+          cp -rf build/artifacts/* src/main/resources/META-INF/native/
+          ./gradlew checkJarContents publishMavenJavaPublicationToLocalRepository
+
+      - name: Publish to Maven Central
+        env:
+          JRELEASER_MAVENCENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
+          JRELEASER_MAVENCENTRAL_PASSWORD: ${{ secrets.JRELEASER_MAVENCENTRAL_PASSWORD }}
+          JRELEASER_GPG_SECRET_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
+          JRELEASER_GPG_PUBLIC_KEY: ${{ secrets.JRELEASER_GPG_PUBLIC_KEY }}
+          JRELEASER_GPG_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
+        run: ./gradlew jreleaserDeploy
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          PRERELEASE=""
+          if [[ "$TAG" == *-* ]]; then
+            PRERELEASE="--prerelease"
+          fi
+          gh release create "$TAG" build/libs/*.jar --draft --generate-notes --verify-tag $PRERELEASE

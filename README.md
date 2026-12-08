@@ -1,6 +1,6 @@
 # LevelDB Native
 
- [![Build Status](https://circleci.com/gh/ConsenSys/leveldbjni-native.svg?style=svg)](https://circleci.com/gh/ConsenSys/workflows/leveldbjni-native)
+[![CI](https://github.com/Consensys/leveldbjni-native/actions/workflows/ci.yml/badge.svg)](https://github.com/Consensys/leveldbjni-native/actions/workflows/ci.yml)
 
 Provides an automated build for [LevelDB JNI](https://github.com/fusesource/leveldbjni).
 
@@ -9,21 +9,19 @@ Provides an automated build for [LevelDB JNI](https://github.com/fusesource/leve
 Building supported on:
 
 * Linux (x86_64)
+* Linux (aarch64)
 * Mac (x86_64)
 * Mac (aarch64)
 
 Desired but unsupported:
 
-* Linux (aarch64)
-    * Not supported by the version of LevelDB currently required by leveldbjni.
-    * A script is provided that cross-compiles, but leveldb is missing an AtomicPointer implementation for aarch64. 
 * Windows (x86)
     * Automated build not yet figured out.
     * Likely need to update the Visual Studio project at minimum.
 
 ## Building
 
-The definitive process for building is defined in the [CircleCI config](.circleci/config.yml).
+The definitive process for building is defined in the [CI workflow](.github/workflows/ci.yml).
 Generally however building involves running the `./build-<platform>.sh` script for the current
 platform followed by `./assemble.sh` to build and test the resulting jar.
 
@@ -35,11 +33,18 @@ running `./assemble.sh`.
 
 # Dependency
 
+Published to Maven Central.
+
 ```groovy
 repositories {
-  maven { url "https://artifacts.consensys.net/public/maven/maven/" }
+  mavenCentral()
 }
 dependencies {
-  dependency "tech.pegasys:leveldbjni-native:<version>"
+  implementation "tech.pegasys:leveldb-native:<version>"
 }
 ```
+
+# Releasing
+
+Push a tag in the form `x.y.z` (or `x.y.z-RC1` for a prerelease). The CI workflow builds the
+native libraries, publishes the jar to Maven Central and creates a draft GitHub release.

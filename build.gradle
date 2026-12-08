@@ -1,41 +1,34 @@
 plugins {
+    id 'java'
     id 'maven-publish'
-    id 'org.ajoberstar.grgit' version '4.1.0'
+    id 'org.ajoberstar.grgit' version '4.1.1'
+    id 'org.jreleaser' version '1.23.0'
 }
 
 rootProject.version = calculatePublishVersion()
 def specificVersion = calculateVersion()
-def isDevelopBuild = rootProject.version.contains('develop')
-
-apply plugin: 'java'
-apply plugin: 'maven-publish'
 
 group = 'tech.pegasys'
 
-sourceCompatibility = 17
-targetCompatibility = 17
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+    withSourcesJar()
+    withJavadocJar()
+}
 
 repositories {
-    jcenter()
     mavenCentral()
 }
 
 dependencies {
   implementation 'org.fusesource.leveldbjni:leveldbjni:1.8'
 
-  testImplementation 'org.assertj:assertj-core:3.16.1'
-  testImplementation 'org.junit.jupiter:junit-jupiter-api:5.6.2'
-  testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.6.2'
-}
-
-task sourcesJar(type: Jar, dependsOn: classes) {
-    archiveClassifier = 'sources'
-    from sourceSets.main.allSource
-}
-
-task javadocJar(type: Jar, dependsOn: javadoc) {
-    archiveClassifier = 'javadoc'
-    from javadoc.destinationDir
+  testImplementation platform('org.junit:junit-bom:5.14.5')
+  testImplementation 'org.assertj:assertj-core:3.27.7'
+  testImplementation 'org.junit.jupiter:junit-jupiter-api'
+  testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine'
+  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 test {
@@ -45,37 +38,23 @@ test {
     }
 }
 
-
-artifacts {
-    archives sourcesJar
-    archives javadocJar
-}
-
 wrapper {
-    gradleVersion = "6.5.1"
+    gradleVersion = "8.14.3"
     distributionType = Wrapper.DistributionType.ALL
 }
-
-def cloudsmithUser = project.hasProperty('cloudsmithUser') ? project.property('cloudsmithUser') : System.getenv('CLOUDSMITH_USER')
-def cloudsmithKey = project.hasProperty('cloudsmithApiKey') ? project.property('cloudsmithApiKey') : System.getenv('CLOUDSMITH_API_KEY')
 
 publishing {
   repositories {
     maven {
-      name = "cloudsmith"
-      url = "https://api-g.cloudsmith.io/maven/consensys/maven/"
-      credentials {
-        username = cloudsmithUser
-        password = cloudsmithKey
-      }
+      name = "local"
+      url = layout.buildDirectory.dir('staging-deploy')
     }
   }
   publications {
     mavenJava(MavenPublication) {
-      groupId "tech.pegasys"
-      version project.version
+      groupId = "tech.pegasys"
+      version = project.version
       from components.java
-      artifact sourcesJar
 
       versionMapping {
         usage('java-api') { fromResolutionOf('runtimeClasspath') }
@@ -83,17 +62,59 @@ publishing {
       }
       pom {
         name = "${project.name}"
-        url = 'http://github.com/ConsenSys/leveldb-build'
+        description = 'LevelDB JNI native libraries for Linux and macOS'
+        url = 'https://github.com/Consensys/leveldbjni-native'
         licenses {
           license {
             name = 'The Apache License, Version 2.0'
             url = 'http://www.apache.org/licenses/LICENSE-2.0.txt'
           }
         }
+        developers {
+          developer {
+            name = 'Consensys'
+            email = 'protocols@consensys.net'
+            organization = 'Consensys'
+            organizationUrl = 'https://consensys.net'
+          }
+        }
         scm {
-          connection = 'scm:git:git://github.com/ConsenSys/leveldb-build.git'
-          developerConnection = 'scm:git:ssh://github.com/ConsenSys/leveldb-build.git'
-          url = 'https://github.com/ConsenSys/leveldb-build'
+          connection = 'scm:git:git://github.com/Consensys/leveldbjni-native.git'
+          developerConnection = 'scm:git:ssh://github.com/Consensys/leveldbjni-native.git'
+          url = 'https://github.com/Consensys/leveldbjni-native'
+        }
+      }
+    }
+  }
+}
+
+jreleaser {
+  project {
+    description = 'LevelDB JNI native libraries for Linux and macOS'
+    copyright = 'Consensys'
+  }
+  release {
+    github {
+      // The GitHub release is created by the CI workflow
+      skipRelease = true
+      skipTag = true
+      // injecting a fake value to make JReleaser happy
+      token = "foobar"
+    }
+  }
+  signing {
+    active = 'ALWAYS'
+    armored = true
+  }
+  deploy {
+    maven {
+      mavenCentral {
+        sonatype {
+          active = 'ALWAYS'
+          url = 'https://central.sonatype.com/api/v1/publisher'
+          stagingRepository('build/staging-deploy')
+          retryDelay = 15
+          maxRetries = 100
         }
       }
     }
@@ -136,7 +157,26 @@ def calculateVersion() {
 }
 
 task printVersion() {
+  def publishVersion = project.version
   doFirst {
-    print "Specific version: ${specificVersion}  Publish version: ${project.version}"
+    print "Specific version: ${specificVersion}  Publish version: ${publishVersion}"
+  }
+}
+
+// Fails if the jar is missing the native library for any supported platform
+task checkJarContents(dependsOn: jar) {
+  doLast {
+    def expected = [
+      'META-INF/native/Linux/amd64/libleveldbjni.so',
+      'META-INF/native/Linux/aarch64/libleveldbjni.so',
+      'META-INF/native/Mac/x86_64/libleveldbjni.jnilib',
+      'META-INF/native/Mac/aarch64/libleveldbjni.jnilib',
+    ]
+    def contents = []
+    zipTree(jar.archiveFile).visit { if (!it.directory) contents << it.relativePath.pathString }
+    def missing = expected - contents
+    if (!missing.isEmpty()) {
+      throw new GradleException("Jar is missing native libraries: ${missing}")
+    }
   }
 }

@@ -17,7 +17,7 @@ EOF
 git clone --recurse-submodules -b 1.1.10 https://github.com/google/snappy.git
 cd snappy
 git apply ${BUILD_DIR}/../../snappy.patch
-cmake ${CMAKE_OPTIONS:-} .
+cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ${CMAKE_OPTIONS:-} .
 make snappy
 
 cd "${BUILD_DIR}"
@@ -34,7 +34,7 @@ cd leveldb
 git apply ${BUILD_DIR}/../../leveldb.patch
 CXXFLAGS="${CXXFLAGS:-} -I${BUILD_DIR}/snappy/" \
   LDFLAGS="${LDFLAGS:-} -L${BUILD_DIR}/snappy/ -lc++" \
-  cmake -DHAVE_SNAPPY=1 -DCMAKE_BUILD_TYPE=Release .
+  cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DHAVE_SNAPPY=1 -DCMAKE_BUILD_TYPE=Release .
 
 CXXFLAGS="${CXXFLAGS:-} -I${BUILD_DIR}/snappy/" \
   LDFLAGS="${LDFLAGS:-} -L${BUILD_DIR}/snappy/ -lc++" \
@@ -53,5 +53,5 @@ unzip leveldbjni-1.8-native-src.zip
 cd leveldbjni-1.8-native-src
 chmod +x ./configure
 patch < "${BUILD_DIR}/../../configure-osx.patch"
-CXXFLAGS="${CXXFLAGS:-} -std=c++11" ./configure --with-leveldb="${BUILD_DIR}/leveldb" --with-snappy="${BUILD_DIR}/snappy" --with-jni-jdk=`/usr/libexec/java_home -v 11` --enable-static --host=${HOST}
+CXXFLAGS="${CXXFLAGS:-} -std=c++11" ./configure --with-leveldb="${BUILD_DIR}/leveldb" --with-snappy="${BUILD_DIR}/snappy" --with-jni-jdk="${JAVA_HOME:-$(/usr/libexec/java_home)}" --enable-static --host=${HOST}
 make -j8

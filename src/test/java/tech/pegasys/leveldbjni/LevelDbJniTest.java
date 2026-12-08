@@ -15,7 +15,9 @@ package tech.pegasys.leveldbjni;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
 import org.fusesource.leveldbjni.JniDBFactory;
 import org.iq80.leveldb.DB;
 import org.iq80.leveldb.Options;
@@ -48,10 +50,15 @@ public class LevelDbJniTest {
   }
 
   @Test
-  void shouldOpenTekuDb() throws Exception {
-    final File baseDir =
-            new File(
-                    "src/test/resources/tech/pegasys/leveldbjni/testdb");
+  void shouldOpenTekuDb(@TempDir Path tmpDir) throws Exception {
+    // Copy the database so opening it doesn't modify the checked-in files
+    final Path sourceDir = Path.of("src/test/resources/tech/pegasys/leveldbjni/testdb");
+    try (final Stream<Path> files = Files.list(sourceDir)) {
+      for (final Path file : (Iterable<Path>) files::iterator) {
+        Files.copy(file, tmpDir.resolve(file.getFileName()));
+      }
+    }
+    final File baseDir = tmpDir.toFile();
 
     byte[] genesisTimeKey = {-1,1};
     byte[] expectedGenesisTimeValue = {0,0,0,0,0,0,0,0};
